@@ -2,20 +2,21 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 
 const capabilities = [
   {
-    title: "视频内容理解",
-    description: "自动提取视频语义，识别主题、观点和关键信息。",
-    icon: "◈",
-  },
-  {
-    title: "分段结构化摘要",
-    description: "按照时间线拆解视频内容，生成清晰可读的知识卡片。",
-    icon: "▦",
-  },
-  {
-    title: "AI 知识重构",
-    description: "将碎片化短视频转化为笔记、行动清单和复盘材料。",
-    icon: "✦",
-  },
+  title: "视频语义识别",
+  description: "提取画面、字幕与文案中的关键信息，识别视频主题、核心观点与风险表述。",
+  icon: "◈",
+},
+{
+  title: "片段级风险分析",
+  description: "按照时间线拆解视频内容，定位高风险片段，并生成对应摘要与虚假程度判断。",
+  icon: "▦",
+},
+{
+  title: "可信来源溯源",
+  description: "将视频内容与权威来源进行交叉验证，辅助判断信息真实性并提供可追溯证据。",
+  icon: "✦",
+},
+
 ];
 
 const loadingSteps = [
@@ -213,6 +214,34 @@ function ThemeToggle({ theme, onToggleTheme }) {
 }
 
 function LandingPage({ theme, onToggleTheme, onStart }) {
+  const title = "视频信息真假溯源";
+  const [activeGap, setActiveGap] = useState(null);
+
+  function handleTitleMove(event) {
+    const letters = Array.from(event.currentTarget.querySelectorAll(".split-title-letter"));
+    const gaps = [];
+
+    for (let index = 0; index < letters.length - 1; index += 1) {
+      const leftRect = letters[index].getBoundingClientRect();
+      const rightRect = letters[index + 1].getBoundingClientRect();
+      gaps.push({
+        index,
+        x: (leftRect.right + rightRect.left) / 2,
+        y: (leftRect.top + leftRect.bottom + rightRect.top + rightRect.bottom) / 4,
+      });
+    }
+
+    const nearest = gaps.reduce(
+      (best, gap) => {
+        const distance = Math.hypot(event.clientX - gap.x, event.clientY - gap.y);
+        return distance < best.distance ? { index: gap.index, distance } : best;
+      },
+      { index: null, distance: Number.POSITIVE_INFINITY },
+    );
+
+    setActiveGap(nearest.distance < 80 ? nearest.index : null);
+  }
+
   return (
     <main className="app landing-page">
       <div className="page-grid" />
@@ -221,18 +250,31 @@ function LandingPage({ theme, onToggleTheme, onStart }) {
 
       <nav className="top-nav">
         <button type="button" className="brand" onClick={() => window.scrollTo({ top: 0 })}>
-          <span className="brand-mark">C</span>
-          <span>ClipMind AI</span>
+          <span className="brand-mark">T</span>
+          <span>TruthTrace AI</span>
         </button>
         <ThemeToggle theme={theme} onToggleTheme={onToggleTheme} />
       </nav>
 
       <div className="landing-content">
         <section className="hero-section" id="product">
-          <p className="hero-kicker">ClipMind AI</p>
-          <h1>让短视频从内容变成知识</h1>
+          <p className="hero-kicker">TruthTrace AI</p>
+          <h1 className="split-title" onMouseMove={handleTitleMove} onMouseLeave={() => setActiveGap(null)}>
+            {Array.from(title).map((letter, index) => (
+              <span
+                className="split-title-letter"
+                data-split-side={
+                  activeGap === null ? undefined : index <= activeGap ? "left" : "right"
+                }
+                data-split-edge={activeGap === index ? "true" : undefined}
+                key={`${letter}-${index}`}
+              >
+                {letter}
+              </span>
+            ))}
+          </h1>
           <p className="hero-copy">
-            输入抖音链接，AI 自动解析视频内容，生成结构化摘要、关键观点与时间轴笔记。
+            输入抖音视频链接，AI 自动解析视频内容，生成视频摘要、与可疑信息片段。
           </p>
           <div className="hero-actions">
             <button type="button" className="btn btn-primary" onClick={onStart}>
@@ -241,7 +283,7 @@ function LandingPage({ theme, onToggleTheme, onStart }) {
           </div>
         </section>
 
-        <section className="features-section" aria-label="ClipMind AI 能力">
+        <section className="features-section" aria-label="TruthTrace AI 能力">
           {capabilities.map((item) => (
             <article className="feature-card" key={item.title}>
               <div className="feature-icon">{item.icon}</div>
@@ -286,8 +328,8 @@ function DemoPage({
       <div className="demo-shell">
         <header className="demo-header">
           <div className="demo-title">
-            <span className="brand-mark demo-mark">C</span>
-            <h1>ClipMind AI Demo</h1>
+            <span className="brand-mark demo-mark">T</span>
+            <h1>TruthTrace AI Demo</h1>
           </div>
           <div className="demo-actions">
             <ThemeToggle theme={theme} onToggleTheme={onToggleTheme} />
