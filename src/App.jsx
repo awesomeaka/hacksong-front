@@ -1,111 +1,68 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  askAnalysisQuestion,
+  getAnalysisProgress,
+  getAnalysisResult,
+  isMockMode,
+  loadingSteps,
+  startAnalysis,
+} from "./analysisApi.js";
 
 const capabilities = [
   {
-  title: "视频语义识别",
-  description: "提取画面、字幕与文案中的关键信息，识别视频主题、核心观点与风险表述。",
-  icon: "◈",
-},
-{
-  title: "片段级风险分析",
-  description: "按照时间线拆解视频内容，定位高风险片段，并生成对应摘要与虚假程度判断。",
-  icon: "▦",
-},
-{
-  title: "可信来源溯源",
-  description: "将视频内容与权威来源进行交叉验证，辅助判断信息真实性并提供可追溯证据。",
-  icon: "✦",
-},
-
+    title: "视频语义识别",
+    description: "提取画面、字幕与文案中的关键信息，识别视频主题、核心观点与风险表述。",
+    icon: "◈",
+  },
+  {
+    title: "片段级风险分析",
+    description: "按照时间线拆解视频内容，定位高风险片段，并生成对应摘要与虚假程度判断。",
+    icon: "▦",
+  },
+  {
+    title: "可信来源溯源",
+    description: "将视频内容与权威来源进行交叉验证，辅助判断信息真实性并提供可追溯证据。",
+    icon: "✦",
+  },
 ];
-
-const loadingSteps = [
-  "正在识别抖音链接…",
-  "正在拉取原视频预览…",
-  "正在提取画面与文案…",
-  "正在评估营销性与虚假程度…",
-  "正在检索可信来源…",
-];
-
-const analysisData = {
-  overview: "系统已完成视频内容、字幕文案、表达方式与外部来源的联合分析。当前样例结果用于展示前端结构，后续可接入 Python 后端返回真实判断。",
-  riskLevel: "中等风险",
-  riskScore: 68,
-  segments: [
-    {
-      time: "00:00 - 00:15",
-      title: "开场钩子",
-      summary: "开场通过强结论式表达快速吸引注意，缺少来源说明。",
-      risk: "偏高",
-      score: 72,
-    },
-    {
-      time: "00:16 - 00:40",
-      title: "核心论述",
-      summary: "核心观点包含绝对化描述，需要和可信来源进行交叉验证。",
-      risk: "中等",
-      score: 64,
-    },
-    {
-      time: "00:41 - 01:05",
-      title: "证据呈现",
-      summary: "画面和文案存在强化说服倾向，但证据链仍不完整。",
-      risk: "中等",
-      score: 59,
-    },
-    {
-      time: "01:06 - 结束",
-      title: "结尾引导",
-      summary: "结尾出现行动引导，具有明显营销转化意图。",
-      risk: "偏高",
-      score: 76,
-    },
-  ],
-  reasons: [
-    "文案使用强确定性表述，但缺少明确出处。",
-    "视频片段存在情绪化引导和转化型话术。",
-    "关键信息需要外部来源进一步确认。",
-  ],
-  sources: [
-    { name: "国家市场监督管理总局", url: "https://www.samr.gov.cn/" },
-    { name: "中国互联网联合辟谣平台", url: "https://www.piyao.org.cn/" },
-    { name: "中国消费者协会", url: "https://www.cca.cn/" },
-  ],
-  apiNotes: [
-    "POST /api/analyze/video",
-    "GET /api/analyze/progress/:taskId",
-    "GET /api/analyze/result/:taskId",
-    "POST /api/analyze/chat",
-  ],
-};
 
 function App() {
   const [page, setPage] = useState("landing");
   const [theme, setTheme] = useState("dark");
   const [videoLink, setVideoLink] = useState("");
+  const [uploadedFile, setUploadedFile] = useState(null);
+  const [taskId, setTaskId] = useState("");
+  const [analysisResult, setAnalysisResult] = useState(null);
   const [isParsing, setIsParsing] = useState(false);
   const [isParsed, setIsParsed] = useState(false);
   const [loadingIndex, setLoadingIndex] = useState(0);
+  const [progressMessage, setProgressMessage] = useState(loadingSteps[0]);
+  const [errorMessage, setErrorMessage] = useState("");
   const [isPlaying, setIsPlaying] = useState(false);
-  const [uploadedFile, setUploadedFile] = useState(null);
   const [isChatOpen, setIsChatOpen] = useState(false);
+  const [isAnswering, setIsAnswering] = useState(false);
   const [question, setQuestion] = useState("");
   const [chatMessages, setChatMessages] = useState([]);
   const stepTimerRef = useRef(null);
   const finishTimerRef = useRef(null);
 
-  const loadingText = useMemo(() => loadingSteps[loadingIndex], [loadingIndex]);
+  const loadingText = useMemo(
+    () => progressMessage || loadingSteps[loadingIndex],
+    [loadingIndex, progressMessage],
+  );
 
   useEffect(() => {
-    return () => {
-      window.clearInterval(stepTimerRef.current);
-      window.clearTimeout(finishTimerRef.current);
-    };
+    return () => clearTimers();
   }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+
+  function clearTimers() {
+    window.clearInterval(stepTimerRef.current);
+    window.clearTimeout(finishTimerRef.current);
+  }
 
   function toggleTheme() {
     setTheme((current) => (current === "dark" ? "light" : "dark"));
@@ -117,63 +74,160 @@ function App() {
   }
 
   function goLanding() {
-    window.clearInterval(stepTimerRef.current);
-    window.clearTimeout(finishTimerRef.current);
+    clearTimers();
     setPage("landing");
     setIsParsing(false);
     setIsPlaying(false);
     setIsChatOpen(false);
+    setErrorMessage("");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  function parseVideo() {
+  async function parseVideo() {
     if (isParsing) {
       return;
     }
 
-    if (!videoLink.trim()) {
-      setVideoLink("https://v.douyin.com/demo-placeholder/");
-    }
+    const normalizedLink = videoLink.trim() || "https://v.douyin.com/demo-placeholder/";
+    let localStep = 0;
+    let finished = false;
 
-    window.clearInterval(stepTimerRef.current);
-    window.clearTimeout(finishTimerRef.current);
+    clearTimers();
+    setVideoLink(normalizedLink);
+    setTaskId("");
+    setAnalysisResult(null);
     setIsParsing(true);
     setIsParsed(false);
     setIsPlaying(false);
     setIsChatOpen(false);
+    setIsAnswering(false);
     setChatMessages([]);
     setLoadingIndex(0);
+    setProgressMessage(loadingSteps[0]);
+    setErrorMessage("");
 
-    stepTimerRef.current = window.setInterval(() => {
-      setLoadingIndex((current) => Math.min(current + 1, loadingSteps.length - 1));
-    }, 620);
+    const finishAnalysis = async (nextTaskId) => {
+      if (finished) {
+        return;
+      }
 
-    finishTimerRef.current = window.setTimeout(() => {
-      window.clearInterval(stepTimerRef.current);
-      setIsParsing(false);
-      setIsParsed(true);
+      finished = true;
+      clearTimers();
       setLoadingIndex(loadingSteps.length - 1);
-    }, 3100);
+      setProgressMessage(loadingSteps[loadingSteps.length - 1]);
+
+      try {
+        const result = await getAnalysisResult(nextTaskId, { videoLink: normalizedLink });
+        setAnalysisResult(result);
+        setIsParsed(true);
+      } catch (error) {
+        setErrorMessage(`分析结果获取失败：${error.message}`);
+      } finally {
+        setIsParsing(false);
+      }
+    };
+
+    try {
+      const task = await startAnalysis({ videoLink: normalizedLink, file: uploadedFile });
+
+      if (!task.taskId) {
+        throw new Error("后端未返回 taskId");
+      }
+
+      setTaskId(task.taskId);
+
+      stepTimerRef.current = window.setInterval(async () => {
+        localStep = Math.min(localStep + 1, loadingSteps.length - 1);
+
+        try {
+          const progress = await getAnalysisProgress(task.taskId, localStep);
+          setLoadingIndex(progress.stepIndex);
+          setProgressMessage(progress.message);
+
+          if (progress.done) {
+            await finishAnalysis(task.taskId);
+          }
+        } catch {
+          setLoadingIndex(localStep);
+          setProgressMessage(loadingSteps[localStep]);
+        }
+      }, 650);
+
+      finishTimerRef.current = window.setTimeout(
+        () => {
+          if (isMockMode) {
+            finishAnalysis(task.taskId);
+            return;
+          }
+
+          clearTimers();
+          setIsParsing(false);
+          setErrorMessage("分析等待超时，请确认 Python 后端进度接口是否正常返回 completed 状态。");
+        },
+        isMockMode ? 3800 : 90000,
+      );
+    } catch (error) {
+      clearTimers();
+      setIsParsing(false);
+      setErrorMessage(`分析任务创建失败：${error.message}`);
+    }
   }
 
-  function submitQuestion() {
-    if (!question.trim()) {
+  async function submitQuestion() {
+    const nextQuestion = question.trim();
+
+    if (!nextQuestion || isAnswering) {
       return;
     }
 
+    setQuestion("");
+    setIsAnswering(true);
     setChatMessages((current) => [
       ...current,
       {
         role: "user",
-        text: question.trim(),
+        text: nextQuestion,
       },
       {
         role: "ai",
-        text: "样例回答：该判断主要来自文案中的强承诺表达、片段中的营销引导，以及外部来源暂未形成完整证据闭环。后续接入 Python 后端后，这里会返回真实溯源证据和片段级解释。",
-        sources: analysisData.sources,
+        text: "正在结合视频片段、摘要和溯源结果生成回答...",
+        pending: true,
       },
     ]);
-    setQuestion("");
+
+    try {
+      const answer = await askAnalysisQuestion({
+        taskId,
+        question: nextQuestion,
+        videoLink,
+        result: analysisResult,
+      });
+
+      setChatMessages((current) =>
+        current.map((message) =>
+          message.pending
+            ? {
+                role: "ai",
+                text: answer.text,
+                sources: answer.sources,
+              }
+            : message,
+        ),
+      );
+    } catch (error) {
+      setChatMessages((current) =>
+        current.map((message) =>
+          message.pending
+            ? {
+                role: "ai",
+                text: `问答接口调用失败：${error.message}`,
+              }
+            : message,
+        ),
+      );
+    } finally {
+      setIsAnswering(false);
+    }
   }
 
   return page === "landing" ? (
@@ -185,6 +239,8 @@ function App() {
       setVideoLink={setVideoLink}
       uploadedFile={uploadedFile}
       setUploadedFile={setUploadedFile}
+      analysisResult={analysisResult}
+      errorMessage={errorMessage}
       isParsing={isParsing}
       isParsed={isParsed}
       loadingText={loadingText}
@@ -193,6 +249,7 @@ function App() {
       setIsPlaying={setIsPlaying}
       isChatOpen={isChatOpen}
       setIsChatOpen={setIsChatOpen}
+      isAnswering={isAnswering}
       question={question}
       setQuestion={setQuestion}
       chatMessages={chatMessages}
@@ -206,7 +263,12 @@ function App() {
 
 function ThemeToggle({ theme, onToggleTheme }) {
   return (
-    <button type="button" className="theme-toggle" onClick={onToggleTheme} aria-label="切换浅色深色模式">
+    <button
+      type="button"
+      className="theme-toggle"
+      onClick={onToggleTheme}
+      aria-label="切换浅色深色模式"
+    >
       <span className="theme-toggle-dot" />
       {theme === "dark" ? "浅色模式" : "深色模式"}
     </button>
@@ -274,11 +336,12 @@ function LandingPage({ theme, onToggleTheme, onStart }) {
             ))}
           </h1>
           <p className="hero-copy">
-            输入抖音视频链接，AI 自动解析视频内容，生成视频摘要、与可疑信息片段。
+            输入抖音视频链接，AI 自动解析视频内容，生成视频摘要、可疑片段与可信来源验证结果。
           </p>
           <div className="hero-actions">
             <button type="button" className="btn btn-primary" onClick={onStart}>
-              开始体验 <span>→</span>
+              开始体验
+              <span>→</span>
             </button>
           </div>
         </section>
@@ -303,6 +366,8 @@ function DemoPage({
   setVideoLink,
   uploadedFile,
   setUploadedFile,
+  analysisResult,
+  errorMessage,
   isParsing,
   isParsed,
   loadingText,
@@ -311,6 +376,7 @@ function DemoPage({
   setIsPlaying,
   isChatOpen,
   setIsChatOpen,
+  isAnswering,
   question,
   setQuestion,
   chatMessages,
@@ -345,7 +411,9 @@ function DemoPage({
               <span className="section-kicker">Video Verification</span>
               <h2>抖音链接分析</h2>
             </div>
-            <span className="api-pill">Python API Ready</span>
+            <span className="api-pill">
+              {isMockMode ? "Mock API · 可接后端" : "Python API Connected"}
+            </span>
           </div>
 
           <div className="input-row">
@@ -360,7 +428,7 @@ function DemoPage({
               onClick={onParse}
               disabled={isParsing}
             >
-              {isParsing ? "分析中…" : "进行分析"}
+              {isParsing ? "分析中..." : "进行分析"}
             </button>
           </div>
 
@@ -373,6 +441,8 @@ function DemoPage({
             <span>上传视频/文案附件</span>
             <strong>{uploadedFile ? uploadedFile.name : "可选，用于后续 Python 后端分析"}</strong>
           </label>
+
+          {errorMessage && <div className="error-panel">{errorMessage}</div>}
 
           {isParsing && (
             <div className="loading-panel">
@@ -398,15 +468,20 @@ function DemoPage({
           <VideoPlayer
             isPlaying={isPlaying}
             isParsed={isParsed}
+            result={analysisResult}
             videoLink={videoLink}
             setIsPlaying={setIsPlaying}
           />
         )}
 
-        {isParsed && (
+        {isParsed && analysisResult && (
           <section className="result-stack">
-            <AnalysisPanel />
-            <button type="button" className="btn btn-accent chat-open-button" onClick={() => setIsChatOpen((current) => !current)}>
+            <AnalysisPanel result={analysisResult} />
+            <button
+              type="button"
+              className="btn btn-accent chat-open-button"
+              onClick={() => setIsChatOpen((current) => !current)}
+            >
               {isChatOpen ? "收起进一步对话" : "进一步对话"}
             </button>
             {isChatOpen && (
@@ -414,6 +489,7 @@ function DemoPage({
                 question={question}
                 setQuestion={setQuestion}
                 chatMessages={chatMessages}
+                isAnswering={isAnswering}
                 onSubmitQuestion={onSubmitQuestion}
               />
             )}
@@ -424,31 +500,49 @@ function DemoPage({
   );
 }
 
-function VideoPlayer({ isPlaying, isParsed, videoLink, setIsPlaying }) {
+function VideoPlayer({ isPlaying, isParsed, result, videoLink, setIsPlaying }) {
+  const video = result?.video ?? {};
+  const playableUrl = video.previewUrl || video.playUrl || "";
+  const sourceLabel = video.sourceUrl || videoLink || "等待视频链接";
+  const duration = video.duration || "01:20";
+
   return (
     <article className="video-card">
       <div className="card-header">
         <span>原视频预览</span>
         <span className="status-pill">{isParsed ? "Ready" : "Loading"}</span>
       </div>
-      <div className="video-stage">
+      <div className={playableUrl ? "video-stage has-real-video" : "video-stage"}>
         <div className="scan-lines" />
-        <div className="video-source-label">{videoLink || "等待视频链接"}</div>
-        <button
-          type="button"
-          className="play-button"
-          onClick={() => setIsPlaying((current) => !current)}
-          aria-label={isPlaying ? "暂停" : "播放"}
-        >
-          {isPlaying ? "Ⅱ" : "▶"}
-        </button>
+        <div className="video-source-label">{sourceLabel}</div>
+        {playableUrl ? (
+          <video
+            className="video-element"
+            controls
+            poster={video.posterUrl}
+            src={playableUrl}
+            onPlay={() => setIsPlaying(true)}
+            onPause={() => setIsPlaying(false)}
+          >
+            当前浏览器不支持视频播放。
+          </video>
+        ) : (
+          <button
+            type="button"
+            className="play-button"
+            onClick={() => setIsPlaying((current) => !current)}
+            aria-label={isPlaying ? "暂停" : "播放"}
+          >
+            {isPlaying ? "Ⅱ" : "▶"}
+          </button>
+        )}
         <div className="video-compact-copy">
           <strong>{isPlaying ? "正在播放原视频" : "原视频已就绪"}</strong>
-          <p>真实视频源接入后，这里展示抖音原视频播放预览。</p>
+          <p>真实视频源接入后，这里会展示 Python 后端返回的视频预览地址或可播放资源。</p>
           <div className="video-progress">
             <div className="video-meta">
-              <span>{isPlaying ? "Playing Original Video" : "Original Video Preview"}</span>
-              <span>01:20</span>
+              <span>{playableUrl ? "Backend Video Source" : "Original Video Preview"}</span>
+              <span>{duration}</span>
             </div>
             <div className="progress-track">
               <div className={isPlaying ? "progress-fill playing" : "progress-fill"} />
@@ -460,36 +554,34 @@ function VideoPlayer({ isPlaying, isParsed, videoLink, setIsPlaying }) {
   );
 }
 
-function AnalysisPanel() {
+function AnalysisPanel({ result }) {
   return (
     <article className="summary-panel">
       <div className="summary-header">
         <div>
           <div className="ai-label">
-            Marketing Risk Analysis
+            Veracity Risk Analysis
             <span className="typing-cursor" />
           </div>
           <h2>视频分析结果</h2>
         </div>
         <div className="summary-tags">
-          <span>{analysisData.riskLevel}</span>
-          <span>{analysisData.riskScore}%</span>
+          <span>{result.riskLevel}</span>
+          <span>{result.riskScore}%</span>
         </div>
       </div>
 
       <section className="summary-block">
         <h3>总体判断</h3>
-        <p>{analysisData.overview}</p>
-        <div className="risk-meter" aria-label={`虚假程度 ${analysisData.riskScore}%`}>
-          <span style={{ width: `${analysisData.riskScore}%` }} />
-        </div>
+        <p>{result.overview}</p>
+        <RiskDashboard result={result} />
       </section>
 
       <section className="summary-section">
         <h3>视频片段与摘要</h3>
         <div className="segment-grid">
-          {analysisData.segments.map((segment) => (
-            <div className="segment-card" key={segment.time}>
+          {result.segments.map((segment) => (
+            <div className="segment-card" key={segment.id || segment.time}>
               <p className="segment-time">{segment.time}</p>
               <h4>{segment.title}</h4>
               <p>{segment.summary}</p>
@@ -505,7 +597,7 @@ function AnalysisPanel() {
       <section className="summary-block">
         <h3>虚假/营销风险原因</h3>
         <div className="insight-grid">
-          {analysisData.reasons.map((reason) => (
+          {result.reasons.map((reason) => (
             <div className="insight-item" key={reason}>
               <span />
               <p>{reason}</p>
@@ -517,9 +609,12 @@ function AnalysisPanel() {
       <section className="summary-block">
         <h3>溯源网站</h3>
         <div className="source-list">
-          {analysisData.sources.map((source) => (
+          {result.sources.map((source) => (
             <a href={source.url} key={source.url} target="_blank" rel="noreferrer">
-              {source.name}
+              <div>
+                <strong>{source.name}</strong>
+                {source.excerpt && <small>{source.excerpt}</small>}
+              </div>
               <span>↗</span>
             </a>
           ))}
@@ -527,7 +622,7 @@ function AnalysisPanel() {
       </section>
 
       <footer className="future-tags">
-        {analysisData.apiNotes.map((item) => (
+        {result.apiNotes.map((item) => (
           <span key={item}>{item}</span>
         ))}
       </footer>
@@ -535,7 +630,39 @@ function AnalysisPanel() {
   );
 }
 
-function ChatPanel({ question, setQuestion, chatMessages, onSubmitQuestion }) {
+function RiskDashboard({ result }) {
+  return (
+    <div className="risk-dashboard" aria-label="视频片段风险仪表盘">
+      <div className="risk-gauge">
+        <div className="gauge-ring" style={{ "--score": result.riskScore }}>
+          <span>{result.riskScore}</span>
+          <small>风险指数</small>
+        </div>
+        <div className="gauge-copy">
+          <strong>{result.riskLevel}</strong>
+          <p>根据片段摘要、表达方式和溯源结果综合计算。数值越高，表示越需要人工复核。</p>
+        </div>
+      </div>
+
+      <div className="risk-timeline">
+        {result.segments.map((segment) => (
+          <div className="risk-node" key={segment.id || segment.time}>
+            <div className="risk-node-header">
+              <span>{segment.time}</span>
+              <strong>{segment.score}%</strong>
+            </div>
+            <div className="risk-node-track">
+              <span style={{ width: `${segment.score}%` }} />
+            </div>
+            <p>{segment.title}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ChatPanel({ question, setQuestion, chatMessages, isAnswering, onSubmitQuestion }) {
   return (
     <article className="chat-panel">
       <div className="summary-header">
@@ -551,13 +678,19 @@ function ChatPanel({ question, setQuestion, chatMessages, onSubmitQuestion }) {
           <p className="empty-chat">可以追问：为什么判断为虚假？证据来自哪里？哪个片段风险最高？</p>
         ) : (
           chatMessages.map((message, index) => (
-            <div className={`chat-message ${message.role}`} key={`${message.role}-${index}`}>
+            <div
+              className={`chat-message ${message.role}${message.pending ? " pending" : ""}`}
+              key={`${message.role}-${index}`}
+            >
               <p>{message.text}</p>
               {message.sources && (
                 <div className="source-list compact">
                   {message.sources.map((source) => (
                     <a href={source.url} key={source.url} target="_blank" rel="noreferrer">
-                      {source.name}
+                      <div>
+                        <strong>{source.name}</strong>
+                        {source.excerpt && <small>{source.excerpt}</small>}
+                      </div>
                       <span>↗</span>
                     </a>
                   ))}
@@ -574,8 +707,13 @@ function ChatPanel({ question, setQuestion, chatMessages, onSubmitQuestion }) {
           onChange={(event) => setQuestion(event.target.value)}
           placeholder="输入你的追问，例如：具体虚假的原因是什么？"
         />
-        <button type="button" className="btn btn-accent" onClick={onSubmitQuestion} disabled={!question.trim()}>
-          提问
+        <button
+          type="button"
+          className="btn btn-accent"
+          onClick={onSubmitQuestion}
+          disabled={!question.trim() || isAnswering}
+        >
+          {isAnswering ? "生成中..." : "提问"}
         </button>
       </div>
     </article>
